@@ -37,7 +37,7 @@
 python3 tools/fetch_codes.py
 
 ./gradlew assembleDebug        # 或用 Android Studio 直接打开
-./gradlew testDebugUnitTest    # 单元测试（62 个：协议黄金向量、解析器、码库、路由）
+./gradlew testDebugUnitTest    # 单元测试（76 个：协议黄金向量、解析器、码库、路由、备份）
 ```
 
 `gradle-wrapper.properties` 的发行包地址已指向腾讯镜像；国内网络可直接 `./gradlew`。
