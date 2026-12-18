@@ -51,29 +51,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-
-@Serializable
-data class BackupData(
-    val version: Int = 1,
-    val devices: List<BackupDevice> = emptyList(),
-)
-
-@Serializable
-data class BackupDevice(
-    val name: String,
-    val room: String = "",
-    val type: String,
-    val brand: String = "",
-    val model: String = "",
-    val libraryFileId: String? = null,
-    val boundSignalName: String? = null,
-    val acPower: Boolean = false,
-    val acMode: String? = null,
-    val acFan: String? = null,
-    val acTemp: Int? = null,
-)
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -120,48 +97,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    suspend fun buildBackup(): String {
-        val devices = dao.allDevices().map {
-            BackupDevice(
-                name = it.name,
-                room = it.room,
-                type = it.type,
-                brand = it.brand,
-                model = it.model,
-                libraryFileId = it.libraryFileId,
-                boundSignalName = it.boundSignalName,
-                acPower = it.acPower,
-                acMode = it.acMode,
-                acFan = it.acFan,
-                acTemp = it.acTemp,
-            )
-        }
-        return Json.encodeToString(BackupData.serializer(), BackupData(devices = devices))
-    }
+    suspend fun buildBackup(): String = RemoteBackup.exportJson(dao)
 
     fun importJson(text: String) {
         viewModelScope.launch {
             try {
-                val backup = Json.decodeFromString(BackupData.serializer(), text)
-                var count = 0
-                backup.devices.forEach { b ->
-                    dao.insertDevice(
-                        com.zero.universalir.data.db.RemoteDeviceEntity(
-                            name = b.name,
-                            room = b.room,
-                            type = b.type,
-                            brand = b.brand,
-                            model = b.model,
-                            libraryFileId = b.libraryFileId,
-                            boundSignalName = b.boundSignalName,
-                            acPower = b.acPower,
-                            acMode = b.acMode,
-                            acFan = b.acFan,
-                            acTemp = b.acTemp,
-                        )
-                    )
-                    count++
-                }
+                val count = RemoteBackup.importJson(text, dao, library)
                 feedback.post("导入完成：$count 台设备")
             } catch (e: Exception) {
                 feedback.post("导入失败：${e.message}")

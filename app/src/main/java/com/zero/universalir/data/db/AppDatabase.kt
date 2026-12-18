@@ -80,6 +80,9 @@ interface RemoteDao {
     @Query("SELECT * FROM buttons WHERE deviceId = :deviceId ORDER BY sortOrder")
     fun buttonsFlow(deviceId: Long): Flow<List<DeviceButtonEntity>>
 
+    @Query("SELECT * FROM buttons ORDER BY deviceId, sortOrder")
+    suspend fun allButtons(): List<DeviceButtonEntity>
+
     @Insert
     suspend fun insertButtons(buttons: List<DeviceButtonEntity>)
 
@@ -89,6 +92,37 @@ interface RemoteDao {
     @Query("DELETE FROM buttons WHERE deviceId = :deviceId")
     suspend fun deleteButtonsOf(deviceId: Long)
 
+    /** 原子读取全部设备及其按键：单事务快照，避免导出期间与并发写删交错。 */
+    @Transaction
+    suspend fun allDevicesWithButtons(): List<DeviceWithButtons> {
+        val devices = allDevices()
+        val buttonsByDevice = allButtons().groupBy { it.deviceId }
+        return devices.map { device ->
+            DeviceWithButtons(
+                device = device,
+                buttons = buttonsByDevice[device.id].orEmpty(),
+            )
+        }
+    }
+
+    /** 原子写入多台设备及其按键：单事务执行，任一步失败整批回滚，不留半成品或孤儿按键。 */
+    @Transaction
+    suspend fun importDevicesWithButtons(items: List<DeviceWithButtons>): Int {
+        var count = 0
+        for (item in items) {
+            val deviceId = insertDevice(item.device.copy(id = 0))
+            if (item.buttons.isNotEmpty()) {
+                insertButtons(
+                    item.buttons.map { button ->
+                        button.copy(id = 0, deviceId = deviceId)
+                    }
+                )
+            }
+            count++
+        }
+        return count
+    }
+
     /** 删除设备与其按键：单事务执行，进程中断也不会留下孤儿按键。 */
     @Transaction
     suspend fun deleteDeviceWithButtons(device: RemoteDeviceEntity) {
@@ -96,6 +130,12 @@ interface RemoteDao {
         deleteDevice(device)
     }
 }
+
+/** 设备及其按键快照，用于备份导出与整批原子导入。 */
+data class DeviceWithButtons(
+    val device: RemoteDeviceEntity,
+    val buttons: List<DeviceButtonEntity> = emptyList(),
+)
 
 @Database(
     entities = [RemoteDeviceEntity::class, DeviceButtonEntity::class],

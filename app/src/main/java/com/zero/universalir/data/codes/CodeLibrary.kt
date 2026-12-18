@@ -16,6 +16,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+/** 旧版无按键 Flipper 备份恢复时的信号名查询入口。 */
+fun interface FlipperSignalSource {
+    suspend fun flipperSignalNames(libraryFileId: String): List<String>
+}
+
 /**
  * 内置离线码库（assets/codes/，tools/fetch_codes.py 生成）。
  * flipper 条目 → 按键信号列表；smartir_climate 条目 → 空调全状态码表。
@@ -23,7 +28,7 @@ import kotlinx.serialization.json.Json
 @Singleton
 class CodeLibrary @Inject constructor(
     @ApplicationContext private val context: Context,
-) {
+) : FlipperSignalSource {
     @Serializable
     data class Entry(
         val id: String,
@@ -108,6 +113,13 @@ class CodeLibrary @Inject constructor(
 
     suspend fun loadAcTable(entry: Entry): SmartIrParser.AcCodeTable? = withContext(Dispatchers.IO) {
         SmartIrParser().parse(readAsset(entry.file), entry.file)
+    }
+
+    /** 按试码优先序返回 Flipper 条目全部可渲染信号名；非 Flipper 或缺失条目返回空列表。 */
+    override suspend fun flipperSignalNames(libraryFileId: String): List<String> {
+        val entry = ensureIndex().entries.firstOrNull { it.id == libraryFileId } ?: return emptyList()
+        if (entry.kind != "flipper") return emptyList()
+        return trialOrder(loadFlipperSignals(entry)).map { it.name }
     }
 
     /** 试码顺序：开关机类信号排最前。 */
